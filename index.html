@@ -63,7 +63,7 @@ holder.position.set(0, -0.05, -0.9);   // 90cm in front of the lens
 camera.add(holder); scene.add(camera);
 
 let model = null;
-new GLTFLoader().load('model.glb', g => {
+new GLTFLoader().load('2-model.glb', g => {
   model = g.scene;
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
