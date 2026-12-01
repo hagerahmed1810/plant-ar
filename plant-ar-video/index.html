@@ -68,27 +68,43 @@ renderer.setAnimationLoop(()=>{
   renderer.render(scene,camera);
 });
 const video=document.getElementById('cam');
-let camOK=false,frames=0;
+let camOK=false,frames=0,starting=false;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const bc=('BroadcastChannel' in window)?new BroadcastChannel('plantar-cam'):null;
+function releaseCam(){ if(video.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null} camOK=false; }
+if(bc) bc.onmessage=e=>{ if(e.data==='takecam') releaseCam(); };
+addEventListener('pagehide',releaseCam);
 async function openStream(){
   const tries=[{video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false},{video:{facingMode:'environment'},audio:false},{video:true,audio:false}];
-  let le; for(const c of tries){try{return await navigator.mediaDevices.getUserMedia(c)}catch(e){le=e;if(e.name==='NotAllowedError')throw e}} throw le;
+  let le; for(const c of tries){try{return await Promise.race([navigator.mediaDevices.getUserMedia(c),sleep(8000).then(()=>{throw Object.assign(new Error('t'),{name:'Timeout'})})])}catch(e){le=e;if(e.name==='NotAllowedError')throw e}} throw le;
 }
 function showStart(t){const s=document.getElementById('start');s.style.display='flex';document.getElementById('startErr').textContent=t}
 async function startCam(){
+  if(starting)return; starting=true;
   try{
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Object.assign(new Error('x'),{name:'NoAPI'});
     msg('جاري تشغيل الكاميرا…');
-    const st=await openStream();
-    video.muted=true;video.setAttribute('playsinline','');video.srcObject=st;
-    try{await video.play()}catch(e){}
-    document.getElementById('start').style.display='none';
-    if(video.requestVideoFrameCallback){const f=()=>{frames++;video.requestVideoFrameCallback(f)};video.requestVideoFrameCallback(f)}
-    for(let i=0;i<12;i++){await new Promise(r=>setTimeout(r,500));if(video.paused)try{await video.play()}catch(e){}
-      if(video.videoWidth>0&&(frames>0||video.currentTime>0||video.readyState>=2)){camOK=true;break}}
-    if(camOK)msg(''); else showStart('الكاميرا اتفتحت بس مفيش صورة. دوسي ابدأي تاني');
+    if(bc) bc.postMessage('takecam');
+    releaseCam(); await sleep(700);
+    for(let attempt=0;attempt<3&&!camOK;attempt++){
+      const st=await openStream();
+      video.muted=true;video.setAttribute('playsinline','');video.srcObject=st;
+      video.play().catch(()=>{});
+      frames=0;
+      if(video.requestVideoFrameCallback){const f=()=>{frames++;video.requestVideoFrameCallback(f)};video.requestVideoFrameCallback(f)}
+      for(let i=0;i<10;i++){
+        await sleep(500);
+        if(video.paused)video.play().catch(()=>{});
+        if(video.videoWidth>0&&(frames>0||video.currentTime>0)){camOK=true;break}
+      }
+      if(!camOK){ st.getTracks().forEach(t=>t.stop()); video.srcObject=null; await sleep(800); }
+    }
+    if(camOK){document.getElementById('start').style.display='none';msg('')}
+    else showStart('الكاميرا مش بتطلع صورة. اقفلي أي تاب تاني فيه الكاميرا ثم دوسي ابدأي');
   }catch(err){showStart('الكاميرا مش شغالة ('+err.name+'). اسمحي للكاميرا ثم دوسي ابدأي')}
+  finally{starting=false}
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&video.srcObject)video.play().catch(()=>{})});
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ if(!video.srcObject&&!location.search.includes('nocam'))startCam(); else if(video.srcObject)video.play().catch(()=>{}); } });
 document.getElementById('startBtn').onclick=startCam;
 if(!location.search.includes('nocam'))startCam();
 
@@ -97,7 +113,7 @@ function drawComposite(){
   const vw=video.videoWidth||1280,vh=video.videoHeight||720;
   if(comp.width!==vw||comp.height!==vh){comp.width=vw;comp.height=vh}
   const s=Math.max(vw/innerWidth,vh/innerHeight),sw=innerWidth*s,sh=innerHeight*s;
-  cctx.fillStyle='#000';cctx.fillRect(0,0,vw,vh);
+  cctx.clearRect(0,0,vw,vh);
   if(camOK)cctx.drawImage(video,0,0);
   cctx.drawImage(canvas,(vw-sw)/2,(vh-sh)/2,sw,sh);
 }
@@ -112,7 +128,6 @@ async function saveBlob(blob,name){
 }
 const nocam=location.search.includes('nocam');
 document.getElementById('photoBtn').onclick=()=>{
-  if(!camOK&&!nocam){msg('الكاميرا لسه ماشتغلتش');return}
   try{msg('جاري التصوير…');renderer.render(scene,camera);drawComposite();
     comp.toBlob(b=>b?saveBlob(b,'ar-photo-'+Date.now()+'.png'):msg('فشل التصوير'),'image/png');
   }catch(err){msg('خطأ في الصورة: '+err.message)}
@@ -121,7 +136,6 @@ let rec=null,chunks=[],recTimer=null;
 document.getElementById('vidBtn').onclick=()=>{
   const btn=document.getElementById('vidBtn');
   if(rec){rec.stop();return}
-  if(!camOK&&!nocam){msg('الكاميرا لسه ماشتغلتش');return}
   try{
     chunks=[];drawComposite();
     const stream=comp.captureStream(30);
