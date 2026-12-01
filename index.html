@@ -157,20 +157,19 @@ function drawComposite(){
 }
 
 async function saveBlob(blob, name){
-  const file = new File([blob], name, { type: blob.type });
-  if (navigator.canShare && navigator.canShare({ files:[file] })) {
-    try { await navigator.share({ files:[file] }); return; } catch(e){ if (e.name === 'AbortError') return; }
-  }
+  // Direct save: a normal download goes straight to the phone (Downloads),
+  // no share sheet, which the gallery apps pick up automatically.
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  msg('اتحفظ في التنزيلات');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+  msg('✓ اتحفظ على الموبايل (' + name + ')');
   setTimeout(()=>msg(''), 4000);
 }
 
 document.getElementById('photoBtn').onclick = () => {
   drawComposite();
-  comp.toBlob(b => b && saveBlob(b, 'ar-photo.png'), 'image/png');
+  comp.toBlob(b => b && saveBlob(b, 'ar-photo-' + Date.now() + '.png'), 'image/png');
 };
 
 // video: record the compositing canvas
@@ -181,13 +180,13 @@ document.getElementById('vidBtn').onclick = () => {
   recChunks = [];
   const stream = comp.captureStream(30);
   recTimer = setInterval(drawComposite, 33);
-  const mime = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+  const mime = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || 'video/webm';
   rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
   rec.ondataavailable = e => e.data.size && recChunks.push(e.data);
   rec.onstop = () => {
     clearInterval(recTimer); rec = null; btn.classList.remove('rec');
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-    saveBlob(new Blob(recChunks, { type: mime }), 'ar-video.' + ext);
+    saveBlob(new Blob(recChunks, { type: mime }), 'ar-video-' + Date.now() + '.' + ext);
   };
   drawComposite();
   rec.start(); btn.classList.add('rec');
