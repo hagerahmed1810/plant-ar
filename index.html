@@ -29,7 +29,7 @@
   <button class="btn" id="photoBtn" aria-label="صورة">📷</button>
   <button class="btn" id="vidBtn" aria-label="فيديو">⏺</button>
 </div>
-<div id="start">
+<div id="start" hidden style="display:none">
   <div>🌱<br>مراحل نمو النبات<br>اسمحي للكاميرا عشان تظهر التجربة</div>
   <button id="startBtn">ابدأي</button>
   <div id="startErr" style="color:#ffb3b3;font-size:14px"></div>
@@ -127,17 +127,21 @@ if (location.search.includes('nocam')) {
   document.getElementById('start').remove();
   document.getElementById('ui').hidden = false;
 }
-document.getElementById('startBtn').onclick = async () => {
+async function startCam(){
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'environment', width: {ideal:1280}, height:{ideal:720} }, audio: false });
     await video.play();
-    document.getElementById('start').remove();
+    document.getElementById('start').style.display = 'none';
     document.getElementById('ui').hidden = false;
   } catch (err) {
+    const st = document.getElementById('start');
+    st.hidden = false; st.style.display = 'flex';
     document.getElementById('startErr').textContent = 'الكاميرا مش متاحة: ' + err.message;
   }
-};
+}
+document.getElementById('startBtn').onclick = startCam;
+if (!location.search.includes('nocam')) startCam();
 
 // ---------- composite capture (camera + 3D) ----------
 const comp = document.createElement('canvas');
