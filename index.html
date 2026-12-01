@@ -11,6 +11,7 @@
   #ui { position:fixed; bottom:26px; left:0; right:0; display:flex; justify-content:center; gap:18px; z-index:10; }
   .btn { width:64px; height:64px; border-radius:50%; border:3px solid #fff; background:rgba(0,0,0,.35);
          color:#fff; font-size:26px; display:flex; align-items:center; justify-content:center; }
+  .btn { touch-action:manipulation; pointer-events:auto; -webkit-tap-highlight-color:transparent; }
   .btn:active { background:rgba(255,255,255,.35); }
   #vidBtn.rec { border-color:#f44; color:#f44; }
   #msg { position:fixed; top:14px; left:0; right:0; text-align:center; color:#fff; z-index:10;
@@ -25,7 +26,7 @@
 <video id="cam" autoplay playsinline muted></video>
 <canvas id="gl"></canvas>
 <div id="msg"></div>
-<div id="ui" hidden>
+<div id="ui">
   <button class="btn" id="photoBtn" aria-label="صورة">📷</button>
   <button class="btn" id="vidBtn" aria-label="فيديو">⏺</button>
 </div>
@@ -45,6 +46,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+window.addEventListener("error", e => { const m=document.getElementById("msg"); m.textContent="خطأ: "+(e.message||"?"); });
 const msg = t => { document.getElementById('msg').textContent = t; };
 
 // ---------- renderer / scene ----------
@@ -139,7 +141,7 @@ async function startCam(){
   } catch (err) {
     const st = document.getElementById('start');
     st.hidden = false; st.style.display = 'flex';
-    document.getElementById('startErr').textContent = 'الكاميرا مش متاحة: ' + err.message;
+    document.getElementById('startErr').textContent = 'الكاميرا مش شغالة (' + err.name + '). اسمحي للمتصفح بالكاميرا من إعدادات الموقع ثم دوسي ابدأي';
   }
 }
 document.getElementById('startBtn').onclick = startCam;
@@ -170,13 +172,16 @@ async function saveBlob(blob, name){
 }
 
 document.getElementById('photoBtn').onclick = () => {
-  drawComposite();
-  comp.toBlob(b => b && saveBlob(b, 'ar-photo-' + Date.now() + '.png'), 'image/png');
+  try {
+    msg('جاري التصوير…');
+    drawComposite();
+    comp.toBlob(b => b ? saveBlob(b, 'ar-photo-' + Date.now() + '.png') : msg('فشل التصوير'), 'image/png');
+  } catch (err) { msg('خطأ في الصورة: ' + err.message); }
 };
 
 // video: record the compositing canvas
 let rec = null, recChunks = [], recTimer = null;
-document.getElementById('vidBtn').onclick = () => {
+document.getElementById('vidBtn').onclick = () => { try {
   const btn = document.getElementById('vidBtn');
   if (rec) { rec.stop(); return; }
   recChunks = [];
@@ -193,7 +198,7 @@ document.getElementById('vidBtn').onclick = () => {
   drawComposite();
   rec.start(); btn.classList.add('rec');
   msg('بتسجل… دوسي تاني للوقف');
-};
+} catch (err) { rec = null; clearInterval(recTimer); msg('خطأ في الفيديو: ' + err.message); } };
 </script>
 </body>
 </html>
