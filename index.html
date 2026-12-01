@@ -6,8 +6,8 @@
 <title>نمو النبات - واقع معزز</title>
 <style>
   html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#000; touch-action:none; }
-  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; }
-  #gl { position:fixed; inset:0; width:100%; height:100%; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; background:#000; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; }
   #ui { position:fixed; bottom:26px; left:0; right:0; display:flex; justify-content:center; gap:18px; z-index:10; }
   .btn { width:64px; height:64px; border-radius:50%; border:3px solid #fff; background:rgba(0,0,0,.35);
          color:#fff; font-size:26px; display:flex; align-items:center; justify-content:center; }
@@ -131,19 +131,50 @@ if (location.search.includes('nocam')) {
   document.getElementById('start').remove();
   document.getElementById('ui').hidden = false;
 }
+let camOK = false, frames = 0;
+function status(t){ msg(t); }
+async function openStream(){
+  const tries = [
+    { video:{ facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720} }, audio:false },
+    { video:{ facingMode:'environment' }, audio:false },
+    { video:true, audio:false } ];
+  let lastErr;
+  for (const c of tries){
+    try { return await navigator.mediaDevices.getUserMedia(c); } catch(e){ lastErr = e; if (e.name==='NotAllowedError') throw e; }
+  }
+  throw lastErr;
+}
 async function startCam(){
   try {
-    video.srcObject = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: {ideal:1280}, height:{ideal:720} }, audio: false });
-    await video.play();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('no api'),{name:'NoAPI'});
+    if (video.srcObject) video.srcObject.getTracks().forEach(t=>t.stop());
+    status('جاري تشغيل الكاميرا…');
+    const stream = await openStream();
+    video.muted = true; video.setAttribute('muted',''); video.setAttribute('playsinline',''); video.playsInline = true;
+    video.srcObject = stream;
+    try { await video.play(); } catch(e){ /* retried below */ }
     document.getElementById('start').style.display = 'none';
-    document.getElementById('ui').hidden = false;
+    // watchdog: make sure real frames arrive
+    frames = 0;
+    if (video.requestVideoFrameCallback){ const f=()=>{frames++; video.requestVideoFrameCallback(f);}; video.requestVideoFrameCallback(f); }
+    for (let i=0;i<12;i++){
+      await new Promise(r=>setTimeout(r,500));
+      if (video.paused) { try { await video.play(); } catch(e){} }
+      if (video.videoWidth>0 && (frames>0 || video.currentTime>0 || video.readyState>=2)) { camOK = true; break; }
+    }
+    if (camOK){ msg(''); }
+    else { msg('الكاميرا اتفتحت بس مفيش صورة طالعة. دوسي على الشاشة مرة'); showStart('الكاميرا اتفتحت بس مفيش صورة. دوسي ابدأي تاني'); }
   } catch (err) {
-    const st = document.getElementById('start');
-    st.hidden = false; st.style.display = 'flex';
-    document.getElementById('startErr').textContent = 'الكاميرا مش شغالة (' + err.name + '). اسمحي للمتصفح بالكاميرا من إعدادات الموقع ثم دوسي ابدأي';
+    showStart('الكاميرا مش شغالة (' + err.name + '). اسمحي للكاميرا من إعدادات الموقع ثم دوسي ابدأي');
   }
 }
+function showStart(t){
+  const st = document.getElementById('start');
+  st.hidden = false; st.style.display = 'flex';
+  document.getElementById('startErr').textContent = t;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && video.srcObject){ video.play().catch(()=>{}); } });
+video.addEventListener('pause', () => { if (!document.hidden) video.play().catch(()=>{}); });
 document.getElementById('startBtn').onclick = startCam;
 if (!location.search.includes('nocam')) startCam();
 
@@ -172,6 +203,7 @@ async function saveBlob(blob, name){
 }
 
 document.getElementById('photoBtn').onclick = () => {
+  if (!camOK && !location.search.includes('nocam')) { msg('الكاميرا لسه ماشتغلتش'); return; }
   try {
     msg('جاري التصوير…');
     drawComposite();
@@ -181,7 +213,7 @@ document.getElementById('photoBtn').onclick = () => {
 
 // video: record the compositing canvas
 let rec = null, recChunks = [], recTimer = null;
-document.getElementById('vidBtn').onclick = () => { try {
+document.getElementById('vidBtn').onclick = () => { if (!camOK && !rec && !location.search.includes('nocam')) { msg('الكاميرا لسه ماشتغلتش'); return; } try {
   const btn = document.getElementById('vidBtn');
   if (rec) { rec.stop(); return; }
   recChunks = [];
