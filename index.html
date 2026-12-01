@@ -144,15 +144,21 @@ async function openStream(){
   }
   throw lastErr;
 }
+const bc = ('BroadcastChannel' in window) ? new BroadcastChannel('plantar-cam') : null;
+function releaseCam(){ if (video.srcObject){ video.srcObject.getTracks().forEach(t=>t.stop()); video.srcObject=null; } camOK=false; }
+if (bc) bc.onmessage = e => { if (e.data==='takecam') releaseCam(); };
+addEventListener('pagehide', releaseCam);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !video.srcObject && !location.search.includes('nocam')) startCam(); });
 async function startCam(){
   try {
+    if (bc) { bc.postMessage('takecam'); await new Promise(r=>setTimeout(r,700)); }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('no api'),{name:'NoAPI'});
     if (video.srcObject) video.srcObject.getTracks().forEach(t=>t.stop());
     status('جاري تشغيل الكاميرا…');
     const stream = await openStream();
     video.muted = true; video.setAttribute('muted',''); video.setAttribute('playsinline',''); video.playsInline = true;
     video.srcObject = stream;
-    try { await video.play(); } catch(e){ /* retried below */ }
+    video.play().catch(()=>{});
     document.getElementById('start').style.display = 'none';
     // watchdog: make sure real frames arrive
     frames = 0;
