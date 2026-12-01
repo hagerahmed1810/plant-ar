@@ -85,6 +85,7 @@ let rotY = 0.6, rotX = 0, scl = 1;
 const touches = new Map();
 let pinchD0 = 0, scl0 = 1;
 addEventListener('touchstart', e => {
+  if (e.target.closest && e.target.closest('#ui')) return;   // let buttons receive taps
   for (const t of e.changedTouches) touches.set(t.identifier, [t.clientX, t.clientY]);
   if (e.touches.length === 2) {
     const [a,b] = e.touches;
@@ -93,6 +94,7 @@ addEventListener('touchstart', e => {
   e.preventDefault();
 }, {passive:false});
 addEventListener('touchmove', e => {
+  if (e.target.closest && e.target.closest('#ui')) return;
   if (e.touches.length === 1) {
     const t = e.touches[0], p = touches.get(t.identifier);
     if (p) { rotY += (t.clientX - p[0]) * 0.012; rotX += (t.clientY - p[1]) * 0.012;
@@ -108,7 +110,7 @@ addEventListener('touchmove', e => {
 addEventListener('touchend', e => { for (const t of e.changedTouches) touches.delete(t.identifier); });
 // mouse fallback for desktop testing
 let mdown = null;
-addEventListener('mousedown', e => mdown = [e.clientX, e.clientY]);
+addEventListener('mousedown', e => mdown = (e.target.closest && e.target.closest('#ui')) ? null : [e.clientX, e.clientY]);
 addEventListener('mousemove', e => { if (mdown) { rotY += (e.clientX-mdown[0])*0.012; rotX += (e.clientY-mdown[1])*0.012; rotX = Math.max(-1.2, Math.min(1.2, rotX)); mdown=[e.clientX,e.clientY]; } });
 addEventListener('mouseup', () => mdown = null);
 addEventListener('wheel', e => { scl = Math.max(0.25, Math.min(4, scl * (e.deltaY<0?1.1:0.9))); });
