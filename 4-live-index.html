@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>نمو النبات - واقع معزز</title>
+<style>
+  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#000; touch-action:none; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; background:#000; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; }
+  #ui { position:fixed; bottom:26px; left:0; right:0; display:flex; justify-content:center; gap:18px; z-index:10; }
+  .btn { width:64px; height:64px; border-radius:50%; border:3px solid #fff; background:rgba(0,0,0,.35);
+         color:#fff; font-size:26px; display:flex; align-items:center; justify-content:center; }
+  .btn { touch-action:manipulation; pointer-events:auto; -webkit-tap-highlight-color:transparent; }
+  .btn:active { background:rgba(255,255,255,.35); }
+  #vidBtn.rec { border-color:#f44; color:#f44; }
+  #msg { position:fixed; top:14px; left:0; right:0; text-align:center; color:#fff; z-index:10;
+         font:16px/1.5 system-ui; text-shadow:0 1px 3px #000; padding:0 12px; }
+  #start { position:fixed; inset:0; background:#10241a; color:#fff; z-index:20; display:flex;
+           flex-direction:column; align-items:center; justify-content:center; gap:20px;
+           font:18px/1.6 system-ui; text-align:center; padding:0 24px; }
+  #startBtn { background:#2e9e5b; color:#fff; border:0; border-radius:12px; padding:14px 40px; font-size:20px; }
+</style>
+</head>
+<body>
+<video id="cam" autoplay playsinline muted></video>
+<canvas id="gl"></canvas>
+<div id="msg"></div>
+<div id="ui">
+  <button class="btn" id="photoBtn" aria-label="صورة">📷</button>
+  <button class="btn" id="vidBtn" aria-label="فيديو">⏺</button>
+</div>
+<div id="start" hidden style="display:none">
+  <div>🌱<br>مراحل نمو النبات<br>اسمحي للكاميرا عشان تظهر التجربة</div>
+  <button id="startBtn">ابدأي</button>
+  <div id="startErr" style="color:#ffb3b3;font-size:14px"></div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+window.addEventListener("error", e => { const m=document.getElementById("msg"); m.textContent="خطأ: "+(e.message||"?"); });
+const msg = t => { document.getElementById('msg').textContent = t; };
+
+// ---------- renderer / scene ----------
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, alpha:true, antialias:true, preserveDrawingBuffer:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.01, 100);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x889977, 1.4));
+const dir = new THREE.DirectionalLight(0xffffff, 1.2); dir.position.set(1,2,1.5); scene.add(dir);
+
+// Model is a CHILD OF THE CAMERA: it can never leave the screen or vanish,
+// no matter how the phone moves.
+const holder = new THREE.Group();
+holder.position.set(0, -0.05, -0.9);   // 90cm in front of the lens
+camera.add(holder); scene.add(camera);
+
+let model = null;
+new GLTFLoader().load('3-plant-3d.glb', g => {
+  model = g.scene;
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = 0.45 / Math.max(size.x, size.y, size.z);   // fit ~45cm
+  model.scale.setScalar(scale);
+  box.setFromObject(model);
+  const c = box.getCenter(new THREE.Vector3());
+  model.position.sub(c);
+  holder.add(model);
+  msg('اسحبي بصباع للفّ · اقبضي بصباعين للتكبير');
+  setTimeout(()=>msg(''), 6000);
+}, undefined, () => msg('تعذر تحميل المجسم'));
+
+function resize(){ renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+// ---------- gestures: 1 finger rotate, 2 finger pinch scale ----------
+let rotY = 0.6, rotX = 0, scl = 1;
+const touches = new Map();
+let pinchD0 = 0, scl0 = 1;
+addEventListener('touchstart', e => {
+  if (e.target.closest && e.target.closest('#ui')) return;   // let buttons receive taps
+  for (const t of e.changedTouches) touches.set(t.identifier, [t.clientX, t.clientY]);
+  if (e.touches.length === 2) {
+    const [a,b] = e.touches;
+    pinchD0 = Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY); scl0 = scl;
+  }
+  e.preventDefault();
+}, {passive:false});
+addEventListener('touchmove', e => {
+  if (e.target.closest && e.target.closest('#ui')) return;
+  if (e.touches.length === 1) {
+    const t = e.touches[0], p = touches.get(t.identifier);
+    if (p) { rotY += (t.clientX - p[0]) * 0.012; rotX += (t.clientY - p[1]) * 0.012;
+             rotX = Math.max(-1.2, Math.min(1.2, rotX));
+             touches.set(t.identifier, [t.clientX, t.clientY]); }
+  } else if (e.touches.length === 2) {
+    const [a,b] = e.touches;
+    const d = Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY);
+    if (pinchD0) scl = Math.max(0.25, Math.min(4, scl0 * d / pinchD0));
+  }
+  e.preventDefault();
+}, {passive:false});
+addEventListener('touchend', e => { for (const t of e.changedTouches) touches.delete(t.identifier); });
+// mouse fallback for desktop testing
+let mdown = null;
+addEventListener('mousedown', e => mdown = (e.target.closest && e.target.closest('#ui')) ? null : [e.clientX, e.clientY]);
+addEventListener('mousemove', e => { if (mdown) { rotY += (e.clientX-mdown[0])*0.012; rotX += (e.clientY-mdown[1])*0.012; rotX = Math.max(-1.2, Math.min(1.2, rotX)); mdown=[e.clientX,e.clientY]; } });
+addEventListener('mouseup', () => mdown = null);
+addEventListener('wheel', e => { scl = Math.max(0.25, Math.min(4, scl * (e.deltaY<0?1.1:0.9))); });
+
+function render(){
+  if (model){ model.rotation.set(rotX, rotY, 0); model.scale.setScalar(model.userData.s0 ? model.userData.s0 * scl : model.scale.x); }
+  renderer.render(scene, camera);
+}
+// store base scale once loaded
+const _load = () => { if (model && !model.userData.s0) model.userData.s0 = model.scale.x; };
+renderer.setAnimationLoop(() => { _load(); render(); });
+
+// ---------- camera ----------
+const video = document.getElementById('cam');
+if (location.search.includes('nocam')) {
+  document.getElementById('start').remove();
+  document.getElementById('ui').hidden = false;
+}
+let camOK = false, frames = 0;
+function status(t){ msg(t); }
+async function openStream(){
+  const tries = [
+    { video:{ facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720} }, audio:false },
+    { video:{ facingMode:'environment' }, audio:false },
+    { video:true, audio:false } ];
+  let lastErr;
+  for (const c of tries){
+    try { return await navigator.mediaDevices.getUserMedia(c); } catch(e){ lastErr = e; if (e.name==='NotAllowedError') throw e; }
+  }
+  throw lastErr;
+}
+const bc = ('BroadcastChannel' in window) ? new BroadcastChannel('plantar-cam') : null;
+function releaseCam(){ if (video.srcObject){ video.srcObject.getTracks().forEach(t=>t.stop()); video.srcObject=null; } camOK=false; }
+if (bc) bc.onmessage = e => { if (e.data==='takecam') releaseCam(); };
+addEventListener('pagehide', releaseCam);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !video.srcObject && !location.search.includes('nocam')) startCam(); });
+async function startCam(){
+  try {
+    if (bc) { bc.postMessage('takecam'); await new Promise(r=>setTimeout(r,700)); }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('no api'),{name:'NoAPI'});
+    if (video.srcObject) video.srcObject.getTracks().forEach(t=>t.stop());
+    status('جاري تشغيل الكاميرا…');
+    const stream = await openStream();
+    video.muted = true; video.setAttribute('muted',''); video.setAttribute('playsinline',''); video.playsInline = true;
+    video.srcObject = stream;
+    video.play().catch(()=>{});
+    document.getElementById('start').style.display = 'none';
+    // watchdog: make sure real frames arrive
+    frames = 0;
+    if (video.requestVideoFrameCallback){ const f=()=>{frames++; video.requestVideoFrameCallback(f);}; video.requestVideoFrameCallback(f); }
+    for (let i=0;i<12;i++){
+      await new Promise(r=>setTimeout(r,500));
+      if (video.paused) { try { await video.play(); } catch(e){} }
+      if (video.videoWidth>0 && (frames>0 || video.currentTime>0 || video.readyState>=2)) { camOK = true; break; }
+    }
+    if (camOK){ msg(''); }
+    else { msg('الكاميرا اتفتحت بس مفيش صورة طالعة. دوسي على الشاشة مرة'); showStart('الكاميرا اتفتحت بس مفيش صورة. دوسي ابدأي تاني'); }
+  } catch (err) {
+    showStart('الكاميرا مش شغالة (' + err.name + '). اسمحي للكاميرا من إعدادات الموقع ثم دوسي ابدأي');
+  }
+}
+function showStart(t){
+  const st = document.getElementById('start');
+  st.hidden = false; st.style.display = 'flex';
+  document.getElementById('startErr').textContent = t;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && video.srcObject){ video.play().catch(()=>{}); } });
+video.addEventListener('pause', () => { if (!document.hidden) video.play().catch(()=>{}); });
+document.getElementById('startBtn').onclick = startCam;
+if (!location.search.includes('nocam')) startCam();
+
+// ---------- composite capture (camera + 3D) ----------
+const comp = document.createElement('canvas');
+const cctx = comp.getContext('2d');
+function drawComposite(){
+  const vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
+  if (comp.width !== vw || comp.height !== vh){ comp.width = vw; comp.height = vh; }
+  // cover-fit the camera frame like object-fit:cover
+  const s = Math.max(vw / innerWidth, vh / innerHeight);
+  const sw = innerWidth * s, sh = innerHeight * s;
+  cctx.drawImage(video, 0, 0);
+  cctx.drawImage(canvas, (vw - sw)/2, (vh - sh)/2, sw, sh);
+}
+
+async function saveBlob(blob, name){
+  // Direct save: a normal download goes straight to the phone (Downloads),
+  // no share sheet, which the gallery apps pick up automatically.
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+  msg('✓ اتحفظ على الموبايل (' + name + ')');
+  setTimeout(()=>msg(''), 4000);
+}
+
+document.getElementById('photoBtn').onclick = () => {
+  if (!camOK && !location.search.includes('nocam')) { msg('الكاميرا لسه ماشتغلتش'); return; }
+  try {
+    msg('جاري التصوير…');
+    drawComposite();
+    comp.toBlob(b => b ? saveBlob(b, 'ar-photo-' + Date.now() + '.png') : msg('فشل التصوير'), 'image/png');
+  } catch (err) { msg('خطأ في الصورة: ' + err.message); }
+};
+
+// video: record the compositing canvas
+let rec = null, recChunks = [], recTimer = null;
+document.getElementById('vidBtn').onclick = () => { if (!camOK && !rec && !location.search.includes('nocam')) { msg('الكاميرا لسه ماشتغلتش'); return; } try {
+  const btn = document.getElementById('vidBtn');
+  if (rec) { rec.stop(); return; }
+  recChunks = [];
+  const stream = comp.captureStream(30);
+  recTimer = setInterval(drawComposite, 33);
+  const mime = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+  rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+  rec.ondataavailable = e => e.data.size && recChunks.push(e.data);
+  rec.onstop = () => {
+    clearInterval(recTimer); rec = null; btn.classList.remove('rec');
+    const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+    saveBlob(new Blob(recChunks, { type: mime }), 'ar-video-' + Date.now() + '.' + ext);
+  };
+  drawComposite();
+  rec.start(); btn.classList.add('rec');
+  msg('بتسجل… دوسي تاني للوقف');
+} catch (err) { rec = null; clearInterval(recTimer); msg('خطأ في الفيديو: ' + err.message); } };
+</script>
+</body>
+</html>
