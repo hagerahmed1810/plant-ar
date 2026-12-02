@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>مراحل إنبات البذرة - ثلاثي الأبعاد (تجربة)</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+#gl{position:fixed;inset:0;width:100%;height:100%;z-index:1;touch-action:none}
+#msg{position:fixed;top:14px;left:0;right:0;text-align:center;color:#fff;z-index:10;font:16px/1.5 system-ui;text-shadow:0 1px 3px #000;padding:0 12px}
+#ui{position:fixed;bottom:26px;left:0;right:0;display:flex;justify-content:center;gap:18px;z-index:10}
+.btn{width:64px;height:64px;border-radius:50%;border:3px solid #fff;background:rgba(0,0,0,.35);color:#fff;font-size:26px;display:flex;align-items:center;justify-content:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.btn:active{background:rgba(255,255,255,.35)}
+#vidBtn.rec{border-color:#f44;color:#f44}
+#start{position:fixed;inset:0;background:#10241a;color:#fff;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;gap:20px;font:18px/1.6 system-ui;text-align:center;padding:0 24px}
+#startBtn{background:#2e9e5b;color:#fff;border:0;border-radius:12px;padding:14px 40px;font-size:20px}
+</style></head><body>
+<video id="cam" autoplay playsinline muted></video>
+<canvas id="gl"></canvas>
+<div id="msg"></div>
+<div id="ui"><button class="btn" id="modeBtn" aria-label="وضع">✥</button><button class="btn" id="resetBtn" aria-label="إعادة">↺</button><button class="btn" id="photoBtn" aria-label="صورة">📷</button><button class="btn" id="vidBtn" aria-label="فيديو">⏺</button></div>
+<div id="start"><div id="startErr"></div><button id="startBtn">ابدأي</button></div>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const FILES=['stage1.glb','stage2.glb','stage3.glb','stage4.glb','stage5.glb'];
+const SIZES=[0.20,0.26,0.40,0.46,0.58];
+const msg=t=>{document.getElementById('msg').textContent=t};
+addEventListener('error',e=>msg('خطأ: '+(e.message||'?')));
+const canvas=document.getElementById('gl');
+const renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.01,100);
+const holder=new THREE.Group(); holder.position.set(0,0,-0.9); camera.add(holder); scene.add(camera);
+scene.add(new THREE.HemisphereLight(0xffffff,0x998877,1.5));
+const dl=new THREE.DirectionalLight(0xffffff,1.3);dl.position.set(1,2,1.5);scene.add(dl);
+const planes=[];let loaded=0;
+FILES.forEach((f,i)=>{
+  new GLTFLoader().load(f,g=>{
+    const m=g.scene;
+    m.traverse(o=>{if(o.isMesh){const mt=o.material;mt.metalness=0;mt.roughness=1;mt.transparent=true;mt.opacity=0;mt.depthWrite=false;mt.side=THREE.DoubleSide;o.frustumCulled=false;}});
+    const box=new THREE.Box3().setFromObject(m),sz=box.getSize(new THREE.Vector3());
+    m.scale.setScalar(SIZES[i]/Math.max(sz.x,sz.y,sz.z));
+    box.setFromObject(m);const c=box.getCenter(new THREE.Vector3());m.position.sub(c);
+    if(i===0||i===1)m.position.y+=0;
+    const wrap=new THREE.Group();wrap.add(m);wrap.rotation.y=3.1;wrap.visible=false;
+    holder.add(wrap);planes[i]=wrap;loaded++;
+    if(loaded===FILES.length){t0=performance.now();msg("اسحبي بصباع للف 360° · صباعين للتكبير · زر ⟲ يبدّل للتحريك");setTimeout(()=>msg(""),6000);}
+  },undefined,()=>msg('تعذر تحميل المجسم '+(i+1)));
+});
+let scl=1,mode='rotate';
+const HALFH=0.9*Math.tan(THREE.MathUtils.degToRad(30)); // half view height at holder distance
+const pts=new Map(); let g0=null;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const inUI=e=>e.target.closest&&e.target.closest('#ui');
+function gDist(){const[a,b]=[...pts.values()];return Math.hypot(a.x-b.x,a.y-b.y)}
+function gAng(){const[a,b]=[...pts.values()];return Math.atan2(b.y-a.y,b.x-a.x)}
+function setG(){ if(pts.size===2) g0={d:gDist(),a:gAng(),s:scl,rz:holder.rotation.z}; else g0=null; }
+canvas.parentElement.addEventListener('pointerdown',e=>{ if(inUI(e))return; pts.set(e.pointerId,{x:e.clientX,y:e.clientY}); setG(); e.preventDefault(); });
+addEventListener('pointermove',e=>{
+  const p=pts.get(e.pointerId); if(!p)return;
+  const dx=e.clientX-p.x, dy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
+  if(pts.size===1){
+    if(mode==='move'){
+      const k=2*HALFH/innerHeight;
+      holder.position.x=clamp(holder.position.x+dx*k,-0.9,0.9);
+      holder.position.y=clamp(holder.position.y-dy*k,-1.2,1.2);
+    } else {
+      holder.rotation.y+=dx*0.01; holder.rotation.x=clamp(holder.rotation.x+dy*0.01,-1.4,1.4);
+    }
+  } else if(pts.size===2 && g0){
+    scl=clamp(g0.s*gDist()/g0.d,.25,4);
+    holder.rotation.z=g0.rz-(gAng()-g0.a);
+  }
+  e.preventDefault();
+});
+const up=e=>{pts.delete(e.pointerId);setG()};
+addEventListener('pointerup',up);addEventListener('pointercancel',up);
+addEventListener('wheel',e=>{scl=clamp(scl*(e.deltaY<0?1.1:.9),.25,4)});
+const modeBtn=document.getElementById('modeBtn');
+modeBtn.onclick=()=>{mode=mode==='move'?'rotate':'move';modeBtn.textContent=mode==='move'?'✥':'⟲';msg(mode==='move'?'سحب بصباع = تحريك':'سحب بصباع = لف 360°');setTimeout(()=>msg(''),2500)};
+document.getElementById('resetBtn').onclick=()=>{scl=1;holder.position.set(0,0,-0.9);holder.rotation.set(0,0,0)};
+msg('جاري تحميل المجسمات…');
+function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+const HOLD=2.2,FADE=0.9,STEP=HOLD+FADE,N=5,LOOPPAUSE=1.2;
+let t0=performance.now();
+renderer.setAnimationLoop(()=>{
+  const t=((performance.now()-t0)/1000)%(N*STEP+LOOPPAUSE);
+  holder.scale.setScalar(scl);
+  planes.forEach((p,i)=>{
+    if(!p)return;
+    const s=i*STEP; let o=0;
+    if(t>=s-FADE && t<s) o=(t-(s-FADE))/FADE;
+    else if(t>=s && t<s+HOLD) o=1;
+    else if(t>=s+HOLD && t<s+HOLD+FADE) o=1-(t-(s+HOLD))/FADE;
+    if(i===0 && t>=N*STEP-FADE) o=0;
+    if(i===N-1 && t>=s+HOLD) o=t<N*STEP?1:Math.max(0,1-(t-N*STEP)/0.8);
+    const k=Math.max(0,Math.min(1,o)),e=k*k*(3-2*k);
+    p.visible=k>0.003;
+    p.traverse(ob=>{if(ob.isMesh){ob.material.opacity=e;ob.material.depthWrite=e>0.98;}});
+  });
+  renderer.render(scene,camera);
+});
+const video=document.getElementById('cam');
+let camOK=false,frames=0,starting=false;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const bc=('BroadcastChannel' in window)?new BroadcastChannel('plantar-cam'):null;
+function releaseCam(){ if(video.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null} camOK=false; }
+if(bc) bc.onmessage=e=>{ if(e.data==='takecam') releaseCam(); };
+addEventListener('pagehide',releaseCam);
+async function openStream(){
+  const tries=[{video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false},{video:{facingMode:'environment'},audio:false},{video:true,audio:false}];
+  let le; for(const c of tries){try{return await Promise.race([navigator.mediaDevices.getUserMedia(c),sleep(8000).then(()=>{throw Object.assign(new Error('t'),{name:'Timeout'})})])}catch(e){le=e;if(e.name==='NotAllowedError')throw e}} throw le;
+}
+function showStart(t){const s=document.getElementById('start');s.style.display='flex';document.getElementById('startErr').textContent=t}
+async function startCam(){
+  if(starting)return; starting=true;
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Object.assign(new Error('x'),{name:'NoAPI'});
+    msg('جاري تشغيل الكاميرا…');
+    if(bc) bc.postMessage('takecam');
+    releaseCam(); await sleep(700);
+    for(let attempt=0;attempt<3&&!camOK;attempt++){
+      const st=await openStream();
+      video.muted=true;video.setAttribute('playsinline','');video.srcObject=st;
+      video.play().catch(()=>{});
+      frames=0;
+      if(video.requestVideoFrameCallback){const f=()=>{frames++;video.requestVideoFrameCallback(f)};video.requestVideoFrameCallback(f)}
+      for(let i=0;i<10;i++){
+        await sleep(500);
+        if(video.paused)video.play().catch(()=>{});
+        if(video.videoWidth>0&&(frames>0||video.currentTime>0)){camOK=true;break}
+      }
+      if(!camOK){ st.getTracks().forEach(t=>t.stop()); video.srcObject=null; await sleep(800); }
+    }
+    if(camOK){document.getElementById('start').style.display='none';msg('')}
+    else showStart('الكاميرا مش بتطلع صورة. اقفلي أي تاب تاني فيه الكاميرا ثم دوسي ابدأي');
+  }catch(err){showStart('الكاميرا مش شغالة ('+err.name+'). اسمحي للكاميرا ثم دوسي ابدأي')}
+  finally{starting=false}
+}
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ if(!video.srcObject&&!location.search.includes('nocam'))startCam(); else if(video.srcObject)video.play().catch(()=>{}); } });
+document.getElementById('startBtn').onclick=startCam;
+if(!location.search.includes('nocam'))startCam();
+
+const comp=document.createElement('canvas'),cctx=comp.getContext('2d');
+function drawComposite(){
+  const vw=video.videoWidth||1280,vh=video.videoHeight||720;
+  if(comp.width!==vw||comp.height!==vh){comp.width=vw;comp.height=vh}
+  const s=Math.max(vw/innerWidth,vh/innerHeight),sw=innerWidth*s,sh=innerHeight*s;
+  cctx.clearRect(0,0,vw,vh);
+  if(camOK)cctx.drawImage(video,0,0);
+  cctx.drawImage(canvas,(vw-sw)/2,(vh-sh)/2,sw,sh);
+}
+async function saveBlob(blob,name){
+  try{
+    const f=new File([blob],name,{type:blob.type});
+    if(false&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}
+  }catch(e){}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000);
+  msg('✓ اتحفظ على الموبايل ('+name+')');setTimeout(()=>msg(''),4000);
+}
+const nocam=location.search.includes('nocam');
+document.getElementById('photoBtn').onclick=()=>{
+  try{msg('جاري التصوير…');renderer.render(scene,camera);drawComposite();
+    comp.toBlob(b=>b?saveBlob(b,'ar-photo-'+Date.now()+'.png'):msg('فشل التصوير'),'image/png');
+  }catch(err){msg('خطأ في الصورة: '+err.message)}
+};
+let rec=null,chunks=[],recTimer=null;
+document.getElementById('vidBtn').onclick=()=>{
+  const btn=document.getElementById('vidBtn');
+  if(rec){rec.stop();return}
+  try{
+    chunks=[];drawComposite();
+    const stream=comp.captureStream(30);
+    recTimer=setInterval(()=>{renderer.render(scene,camera);drawComposite()},33);
+    const mime=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'video/webm';
+    rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000});
+    rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+    rec.onstop=()=>{clearInterval(recTimer);rec=null;btn.classList.remove('rec');
+      saveBlob(new Blob(chunks,{type:mime}),'ar-video-'+Date.now()+'.'+(mime.includes('mp4')?'mp4':'webm'))};
+    rec.start();btn.classList.add('rec');msg('بتسجل… دوسي تاني للوقف');
+  }catch(err){rec=null;clearInterval(recTimer);msg('خطأ في الفيديو: '+err.message)}
+};
+</script></body></html>
